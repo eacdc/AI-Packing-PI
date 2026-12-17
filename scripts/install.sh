@@ -66,7 +66,20 @@ if sudo visudo -cf "$SUDOERS.tmp" > /dev/null; then sudo mv "$SUDOERS.tmp" "$SUD
 echo "== touchscreen kiosk (Chromium full screen on login)"
 sudo raspi-config nonint do_blanking 1 || true   # keep the screen on
 # wlrctl lets the screen's Minimize button hide the kiosk window (and the menu entry bring it back).
-sudo apt install -y wlrctl || echo "   wlrctl could not be installed: the Minimize button will not work (Alt+Tab does)"
+# Raspberry Pi OS bookworm has no wlrctl package (Debian adds it in trixie), so build it from source there.
+if ! command -v wlrctl > /dev/null && ! sudo apt install -y wlrctl 2> /dev/null; then
+  echo "   no wlrctl package: building it from source"
+  WLRCTL_SRC="$(mktemp -d)"
+  if sudo apt install -y build-essential git meson ninja-build pkg-config libwayland-dev libxkbcommon-dev \
+     && git clone --depth 1 https://git.sr.ht/~brocellous/wlrctl "$WLRCTL_SRC/wlrctl" \
+     && meson setup "$WLRCTL_SRC/build" "$WLRCTL_SRC/wlrctl" -Dman-pages=disabled -Dzsh-completions=false -Dwerror=false \
+     && ninja -C "$WLRCTL_SRC/build" \
+     && sudo ninja -C "$WLRCTL_SRC/build" install; then
+    echo "   wlrctl installed"
+  fi
+  rm -rf "$WLRCTL_SRC"
+fi
+command -v wlrctl > /dev/null || echo "   wlrctl could not be installed: the Minimize button will not work (Alt+Tab does)"
 KIOSK="bash $APP_DIR/scripts/kiosk.sh --boot"
 # Re-running install.sh replaces an old kiosk line instead of adding a second one.
 mkdir -p ~/.config/labwc
