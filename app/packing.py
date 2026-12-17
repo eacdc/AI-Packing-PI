@@ -187,8 +187,11 @@ class PackingStation(PhotoStation):
             if self._lookup_late_label(barcode):
                 pass  # printed after the list was loaded; now in self.labels
             else:
+                mode = getattr(self.erp, "mode", None)
+                offline = " Offline: a label printed after the list was saved cannot be checked." \
+                    if mode is not None and mode.offline else ""
                 self._alert_once(barcode, "unknown_label", "Wrong box label",
-                                 f"Label {barcode:07d} is not in the list for {self.session['job_no']}.")
+                                 f"Label {barcode:07d} is not in the list for {self.session['job_no']}.{offline}")
                 return
         record = self.store.box_record(barcode)
         if record:

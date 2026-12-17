@@ -12,12 +12,27 @@ from fastapi.staticfiles import StaticFiles
 
 from .camera_routes import add_camera_routes
 from .system_routes import add_system_routes
+from .workmode import add_mode_routes
 
 log = logging.getLogger("server")
 STATIC = Path(__file__).parent / "static"
 
 
-def create_app(cfg, inspector, store, erp) -> FastAPI:
+def search_jobs(q: str, erp, store, work_mode) -> dict:
+    """Job search for the Start dialog (both stations): the ERP online, past lots offline."""
+    if work_mode.offline:
+        return {"jobs": store.find_jobs(q) if len(q.strip()) >= 2 else [], "error": None, "offline": True}
+    if erp is None:
+        return {"jobs": [], "error": "ERP lookup is turned off in config.yaml", "offline": False}
+    try:
+        return {"jobs": erp.search_jobs(q), "error": None, "offline": False}
+    except Exception as e:  # network down, login missing ...
+        log.warning("ERP search failed: %s", e)
+        return {"jobs": [], "error": f"ERP not reachable: {e}. No internet? Tap Online at the top and choose Offline.",
+                "offline": False}
+
+
+def create_app(cfg, inspector, store, erp, work_mode) -> FastAPI:
     app = FastAPI(title="Book Inspector")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     for sub in ("alerts", "samples"):
@@ -55,13 +70,7 @@ def create_app(cfg, inspector, store, erp) -> FastAPI:
 
     @app.get("/api/jobs")
     def jobs(q: str = ""):
-        if erp is None:
-            return {"jobs": [], "error": "ERP lookup is turned off in config.yaml"}
-        try:
-            return {"jobs": erp.search_jobs(q), "error": None}
-        except Exception as e:  # network down, login missing ...
-            log.warning("ERP search failed: %s", e)
-            return {"jobs": [], "error": f"ERP not reachable: {e}"}
+        return search_jobs(q, erp, store, work_mode)
 
     @app.get("/api/recent-jobs")
     def recent_jobs():
@@ -112,6 +121,7 @@ def create_app(cfg, inspector, store, erp) -> FastAPI:
 
     add_camera_routes(app, inspector)
     add_system_routes(app, cfg, inspector.stop_lot)
+    add_mode_routes(app, work_mode)
 
     # Reference photos for the packing station (it fetches the "cover" ones for each title).
     @app.get("/api/references/{job_no}/{mode}")

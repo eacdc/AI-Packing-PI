@@ -79,11 +79,74 @@ async function openJobPicker() {
 
 async function searchJobs() {
   if (picker.query.length < 2) return;
-  renderJobs([], 'Searching ERP…');
-  const { jobs, error } = await api(`/api/jobs?q=${encodeURIComponent(picker.query)}`);
+  renderJobs([], workMode === 'offline' ? 'Searching past lots…' : 'Searching ERP…');
+  const { jobs, error, offline } = await api(`/api/jobs?q=${encodeURIComponent(picker.query)}`);
   picker.job = null; $('btn-go').disabled = true;
-  renderJobs(jobs, error || (jobs.length ? `${jobs.length} open jobs` : 'No open job found'));
+  let hint;
+  if (error) hint = error;
+  else if (offline) hint = jobs.length ? `Offline: ${jobs.length} jobs from this station's past lots`
+    : $('btn-manual') ? 'Offline: no past lot found here. Tap Use typed number'
+      : 'Offline: no past lot found here. Offline, only jobs loaded online before can be packed';
+  else hint = jobs.length ? `${jobs.length} open jobs` : 'No open job found';
+  renderJobs(jobs, hint);
 }
+
+// ---- header: Online / Offline, and Minimize ----
+
+let workMode = null;
+
+const modeBadge = document.createElement('button');
+modeBadge.id = 'work-mode';
+modeBadge.className = 'mode-btn';
+modeBadge.title = 'Change Online / Offline';
+const minBtn = document.createElement('button');
+minBtn.id = 'btn-minimize';
+minBtn.className = 'min-btn';
+minBtn.title = 'Hide this screen; the station keeps checking books';
+minBtn.textContent = '▁ Minimize';
+document.querySelector('header').insertBefore(modeBadge, $('clock'));
+document.querySelector('header').appendChild(minBtn);
+
+const chooser = document.createElement('div');
+chooser.id = 'mode-chooser';
+chooser.className = 'mode-chooser hidden';
+chooser.innerHTML =
+  '<h2>How do you want to work?</h2>' +
+  '<div class="mode-options">' +
+  '<button data-work="online" class="primary"><b>Online</b><span>Job list and box labels from the ERP. Needs internet.</span></button>' +
+  '<button data-work="offline"><b>Offline</b><span>No internet needed. Pick jobs this station ran before, or type the job number.</span></button>' +
+  '</div><p class="hint">Book checking works the same in both. You can change this later: tap Online / Offline at the top.</p>';
+document.body.appendChild(chooser);
+
+function renderMode() {
+  modeBadge.textContent = workMode === 'offline' ? '⚠ Offline' : workMode === 'online' ? 'Online' : 'Choose mode';
+  modeBadge.classList.toggle('offline', workMode === 'offline');
+}
+
+chooser.querySelectorAll('[data-work]').forEach((b) => b.addEventListener('click', async () => {
+  try {
+    workMode = (await api('/api/work-mode', { mode: b.dataset.work })).mode;
+    chooser.classList.add('hidden');
+    renderMode();
+  } catch (e) { alert(e.message); }
+}));
+modeBadge.addEventListener('click', () => chooser.classList.remove('hidden'));
+
+// Asked once each time the station starts (a reload of the screen keeps the choice).
+(async () => {
+  try {
+    workMode = (await api('/api/work-mode')).mode;
+  } catch (e) { workMode = null; }
+  renderMode();
+  if (!workMode) chooser.classList.remove('hidden');
+})();
+
+minBtn.addEventListener('click', async () => {
+  try {
+    const res = await api('/api/window/minimize', {});
+    if (res.mock) alert('Mock run: the screen would be minimized now.');
+  } catch (e) { alert(e.message); }
+});
 
 document.querySelectorAll('.keypad button').forEach((b) => b.addEventListener('click', () => {
   const key = b.dataset.key;

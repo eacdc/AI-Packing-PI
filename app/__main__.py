@@ -82,6 +82,12 @@ def main() -> None:
         camera, trigger = open_camera(cam_cfg), SensorTrigger(cfg["sensor"])
         erp = ErpClient(cfg["erp"]) if cfg["erp"]["enabled"] else None
 
+    from .workmode import ModeAwareErp, WorkMode
+
+    work_mode = WorkMode()   # the screen asks Online or Offline at every start
+    if erp is not None:
+        erp = ModeAwareErp(erp, work_mode, cfg.data_dir / "erp_cache")
+
     alarm = Alarm(cfg["alarm"], mock)
     if packing:
         from .packing import PackingStation
@@ -91,14 +97,14 @@ def main() -> None:
         station = PackingStation(cfg, camera, store, alarm, erp, conveyor_ref_importer(url) if url else None)
         if mock:
             trigger.ready = lambda: station.session is not None
-        app = create_packing_app(cfg, station, store, erp)
+        app = create_packing_app(cfg, station, store, erp, work_mode)
         stop = station.stop_session
     else:
         from .inspector import Inspector
         from .server import create_app
 
         station = Inspector(cfg, camera, store, alarm)
-        app = create_app(cfg, station, store, erp)
+        app = create_app(cfg, station, store, erp, work_mode)
         stop = station.stop_lot
 
     if mock:

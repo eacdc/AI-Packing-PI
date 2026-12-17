@@ -11,13 +11,15 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .camera_routes import add_camera_routes
+from .server import search_jobs
 from .system_routes import add_system_routes
+from .workmode import add_mode_routes
 
 log = logging.getLogger("server")
 STATIC = Path(__file__).parent / "static"
 
 
-def create_packing_app(cfg, station, store, erp) -> FastAPI:
+def create_packing_app(cfg, station, store, erp, work_mode) -> FastAPI:
     app = FastAPI(title="Book Inspector - packing")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     app.mount("/files/alerts", StaticFiles(directory=store.dir / "alerts"), name="alerts")
@@ -52,13 +54,7 @@ def create_packing_app(cfg, station, store, erp) -> FastAPI:
 
     @app.get("/api/jobs")
     def jobs(q: str = ""):
-        if erp is None:
-            return {"jobs": [], "error": "ERP lookup is turned off in config"}
-        try:
-            return {"jobs": erp.search_jobs(q), "error": None}
-        except Exception as e:
-            log.warning("ERP search failed: %s", e)
-            return {"jobs": [], "error": f"ERP not reachable: {e}"}
+        return search_jobs(q, erp, store, work_mode)
 
     @app.get("/api/recent-jobs")
     def recent_jobs():
@@ -127,6 +123,7 @@ def create_packing_app(cfg, station, store, erp) -> FastAPI:
 
     add_camera_routes(app, station)
     add_system_routes(app, cfg, station.stop_session)
+    add_mode_routes(app, work_mode)
 
     @app.get("/api/boxes")
     def boxes():

@@ -20,10 +20,13 @@ python3 -m venv --system-site-packages "$APP_DIR/.venv"
 if [ "$STATION" = "conveyor" ]; then
   echo "== camera overlay for OV9281"
   CONFIG=/boot/firmware/config.txt
+  # Pi 5 has two camera/display sockets: the camera goes in CAM/DISP 0, the 7" screen in CAM/DISP 1.
+  OVERLAY="dtoverlay=ov9281"
+  if tr -d '\0' < /proc/device-tree/model | grep -q "Raspberry Pi 5"; then OVERLAY="dtoverlay=ov9281,cam0"; fi
   if ! grep -q "^dtoverlay=ov9281" "$CONFIG"; then
     sudo sed -i 's/^camera_auto_detect=1/camera_auto_detect=0/' "$CONFIG"
-    echo "dtoverlay=ov9281" | sudo tee -a "$CONFIG" > /dev/null
-    echo "   added dtoverlay=ov9281 (reboot needed)"
+    echo "$OVERLAY" | sudo tee -a "$CONFIG" > /dev/null
+    echo "   added $OVERLAY (reboot needed)"
   fi
 fi  # Camera Module 3 at packing is detected automatically
 
@@ -62,16 +65,28 @@ if sudo visudo -cf "$SUDOERS.tmp" > /dev/null; then sudo mv "$SUDOERS.tmp" "$SUD
 
 echo "== touchscreen kiosk (Chromium full screen on login)"
 sudo raspi-config nonint do_blanking 1 || true   # keep the screen on
-# Newer Raspberry Pi OS names the browser "chromium", older "chromium-browser".
-BROWSER="$(command -v chromium-browser || command -v chromium || echo chromium)"
-KIOSK="sh -c \"sleep 6; $BROWSER --kiosk --noerrdialogs --disable-infobars --incognito --password-store=basic http://localhost:8080\""
+# wlrctl lets the screen's Minimize button hide the kiosk window (and the menu entry bring it back).
+sudo apt install -y wlrctl || echo "   wlrctl could not be installed: the Minimize button will not work (Alt+Tab does)"
+KIOSK="bash $APP_DIR/scripts/kiosk.sh --boot"
 # Re-running install.sh replaces an old kiosk line instead of adding a second one.
 mkdir -p ~/.config/labwc
 touch ~/.config/labwc/autostart
-sed -i '/localhost:8080/d' ~/.config/labwc/autostart
+sed -i '/localhost:8080/d; /scripts\/kiosk.sh/d' ~/.config/labwc/autostart
 echo "$KIOSK &" >> ~/.config/labwc/autostart
+# Menu entry (Raspberry menu > Accessories > Book Inspector): reopens or brings back the screen.
+mkdir -p ~/.local/share/applications
+cat > ~/.local/share/applications/book-inspector.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Book Inspector
+Comment=Open the station screen
+Exec=bash $APP_DIR/scripts/kiosk.sh
+Icon=camera-photo
+Terminal=false
+Categories=Utility;
+EOF
 if [ -f ~/.config/wayfire.ini ]; then
-  sed -i '/localhost:8080/d' ~/.config/wayfire.ini
+  sed -i '/localhost:8080/d; /scripts\/kiosk.sh/d' ~/.config/wayfire.ini
   if grep -q '^\[autostart\]' ~/.config/wayfire.ini; then
     sed -i "/^\[autostart\]/a book_inspector = $KIOSK" ~/.config/wayfire.ini
   else

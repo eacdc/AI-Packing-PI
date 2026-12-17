@@ -96,6 +96,16 @@ class Store:
                 "GROUP BY job_no ORDER BY last_used DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
 
+    def find_jobs(self, text: str, limit: int = 20) -> list[dict]:
+        """Offline job search: this station's own past lots whose number or name contains text."""
+        like = f"%{text.strip()}%"
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT job_no, job_name, client, MAX(started) AS last_used FROM lots "
+                "WHERE job_no LIKE ? OR job_name LIKE ? "
+                "GROUP BY job_no ORDER BY last_used DESC LIMIT ?", (like, like, limit)).fetchall()
+        return [dict(r) for r in rows]
+
     # ---- packed boxes (packing station) -----------------------------------------
 
     def save_box(self, barcode: int, lot_id: int, status: str, started: str, items: list[dict]) -> None:

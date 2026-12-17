@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import threading
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 
@@ -37,3 +39,42 @@ def add_system_routes(app: FastAPI, cfg, stop) -> None:
         # Answer the screen first, then go down.
         threading.Timer(1.0, lambda: subprocess.run(COMMANDS[action], check=False)).start()
         return {"ok": True, "mock": False}
+
+    @app.post("/api/window/minimize")
+    def minimize(request: Request):
+        """Hide the station screen to use the desktop. The station keeps checking books;
+        tap Book Inspector in the taskbar (or the menu) to bring it back."""
+        if request.client is None or request.client.host not in LOCAL:
+            raise HTTPException(403, "Minimize works only on the station's own screen.")
+        if cfg["mock"]:
+            log.info("mock run: would minimize the screen now")
+            return {"ok": True, "mock": True}
+        env = wayland_env()
+        for app_id in KIOSK_APP_IDS:
+            try:
+                done = subprocess.run(["wlrctl", "toplevel", "minimize", f"app_id:{app_id}"],
+                                      env=env, timeout=5, capture_output=True)
+            except FileNotFoundError:
+                raise HTTPException(500, "Minimize needs wlrctl: run bash scripts/install.sh again. "
+                                         "Until then press Alt+Tab.")
+            if done.returncode == 0:
+                return {"ok": True, "mock": False}
+        log.warning("minimize failed: %s", done.stderr.decode(errors="replace").strip())
+        raise HTTPException(500, "Could not minimize. Press Alt+Tab to reach the desktop.")
+
+
+# The kiosk window (scripts/kiosk.sh starts Chromium with --class=book-inspector-kiosk); the plain
+# Chromium names are only tried if that one is not found (an older kiosk start line).
+KIOSK_APP_IDS = ("book-inspector-kiosk", "chromium", "chromium-browser")
+
+
+def wayland_env() -> dict:
+    """The service runs outside the desktop session; point wlrctl at the desktop's display."""
+    env = dict(os.environ)
+    run_dir = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    env["XDG_RUNTIME_DIR"] = run_dir
+    if not env.get("WAYLAND_DISPLAY"):
+        sockets = sorted(p.name for p in Path(run_dir).glob("wayland-*") if not p.name.endswith(".lock"))
+        if sockets:
+            env["WAYLAND_DISPLAY"] = sockets[0]
+    return env

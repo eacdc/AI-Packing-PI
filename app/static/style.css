@@ -295,3 +295,22 @@ body.packing .start-grid { grid-template-columns: 240px 1fr; }
 .history-body .num { text-align: right; font-variant-numeric: tabular-nums; }
 .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
 .thumbs figure { height: 130px; }
+
+/* header: Online / Offline and Minimize */
+header .mode-btn, header .min-btn { min-height: 30px; padding: 0 10px; font-size: 13px; border-radius: 999px; }
+header .mode-btn.offline { border: 2px dashed var(--warn); font-weight: 600; }
+header .min-btn { font-weight: 600; }
+
+/* asked at every start: Online or Offline */
+.mode-chooser {
+  position: fixed; inset: 0; z-index: 18;
+  background: var(--bg);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  padding: 16px; text-align: center;
+}
+.mode-chooser h2 { margin: 0; font-size: 26px; }
+.mode-chooser .hint { max-width: 600px; font-size: 14px; margin: 0; }
+.mode-options { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: min(720px, 100%); }
+.mode-options button { min-height: 150px; padding: 14px; display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+.mode-options b { font-size: 26px; }
+.mode-options span { font-size: 15px; font-weight: 400; line-height: 1.35; }

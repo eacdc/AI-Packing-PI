@@ -44,6 +44,8 @@ Before connecting the Pi:
 
 ### Daily use
 
+0. **Online or Offline:** asked each time the station starts. **Online** finds jobs (and, at packing, box labels) in the ERP and needs internet. **Offline** uses no internet: Find searches the jobs this station ran before, or tap **Use typed number**. Offline, the packing station can only pack jobs whose label list it loaded online before. Tap Online / Offline at the top of the screen to change it. Checking books works the same in both.
+   - **Minimize** (top right) hides the screen to use the desktop; the station keeps checking books. Bring it back from the taskbar, or the Raspberry menu → Accessories → **Book Inspector**.
 1. **Start lot:** choose Without cover / With cover, type part of the job number on the keypad, tap **Find**, pick the job, and tap **Start**.
 2. **New job:** the first 5 books teach the title, so they must be good books of that job. Their photos are saved and reused the next time the same job runs in the same mode.
 3. **Different book:** the screen turns red and shows the odd book next to the reference. Remove the book, then tap **OK, checked**.
