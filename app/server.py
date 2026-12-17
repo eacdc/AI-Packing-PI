@@ -120,7 +120,7 @@ def create_app(cfg, inspector, store, erp, work_mode) -> FastAPI:
         return {"applied": applied, "settings": cfg.tunables()}
 
     add_camera_routes(app, inspector)
-    add_system_routes(app, cfg, inspector.stop_lot)
+    add_system_routes(app, cfg, inspector.stop_lot, inspector.alarm)
     add_mode_routes(app, work_mode)
 
     # Reference photos for the packing station (it fetches the "cover" ones for each title).

@@ -228,6 +228,21 @@ async function power(action) {
   }
 }
 
+// Buzzer output on for 5 s: measure 3.3 V between pin 13 and pin 14, or hear the buzzer once it is fitted.
+$('btn-buzzer').addEventListener('click', async () => {
+  try {
+    const res = await api('/api/alarm/test', {});
+    if (!res.ok) { $('photo-info').textContent = res.message; return; }
+    const pin = res.pin === 27 ? 'pin 13 (GPIO27)' : `GPIO${res.pin}`;
+    $('photo-info').textContent = `Buzzer output ON for 5 seconds on ${pin}` + (res.mock ? ' (mock run: nothing switched)' : '');
+    setTimeout(() => {
+      if ($('photo-info').textContent.startsWith('Buzzer output ON')) $('photo-info').textContent = 'Buzzer output OFF again';
+    }, 5000);
+  } catch (e) {
+    $('photo-info').textContent = e.message;
+  }
+});
+
 $('btn-reboot').addEventListener('click', () => power('reboot'));
 $('btn-poweroff').addEventListener('click', () => power('poweroff'));
 

@@ -36,3 +36,9 @@ erp:
   server: cdcindas.24mycloud.com
   port: 51175
   database: IndusEnterprise   # Kolkata
+
+alarm:
+  buzzer_pin: 27       # BCM GPIO number (physical pin 13; ground on pin 14), drives the buzzer relay/transistor
+  active_high: true
+  beep_on_ms: 500      # beeps until OK, checked is tapped
+  beep_off_ms: 500

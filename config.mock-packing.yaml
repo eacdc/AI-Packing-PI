@@ -14,3 +14,6 @@ sensor:
 mock_settings:
   books_per_title: 3   # 6 titles x 3 = 18 books per mock box (the real job has 12 each)
   seconds_per_book: 0.5
+
+alarm:
+  buzzer_pin: 27       # mock: the log shows ON / BEEPING / OFF

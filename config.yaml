@@ -35,8 +35,10 @@ matching:
   ncc_threshold: 0.6
 
 alarm:
-  buzzer_pin: null     # GPIO number for the beep / tower light relay, when added
-  alarm_seconds: 2
+  buzzer_pin: 27       # BCM GPIO number (physical pin 13; ground on pin 14), drives the buzzer relay/transistor
+  active_high: true    # pin goes to 3.3 V to sound (false for a relay module that switches on a low input)
+  beep_on_ms: 500      # beeps until OK, checked is tapped
+  beep_off_ms: 500     # 0 = steady on (for a tower light)
 
 storage:
   save_ok_every: 200   # keep 1 of every N good photos as a sample (0 = none)

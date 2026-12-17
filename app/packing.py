@@ -399,7 +399,6 @@ class PackingStation(PhotoStation):
                           "time": time.strftime("%H:%M:%S"), "count": unacked}
             lot_id = self.session["id"]
         self.store.add_event(lot_id, kind, message, image, json.dumps(detail) if detail else None)
-        self.alarm.trigger()
         self._changed()
 
     def acknowledge(self) -> None:

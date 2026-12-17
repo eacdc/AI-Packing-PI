@@ -180,6 +180,8 @@ class PhotoStation:
 
     def _changed(self) -> None:
         self.version += 1
+        # The buzzer follows the screen: on while an alert is open, off after OK, checked.
+        self.alarm.set(getattr(self, "alert", None) is not None)
 
     # ---- shared operator actions -----------------------------------------
 

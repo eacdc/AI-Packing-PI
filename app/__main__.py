@@ -117,6 +117,7 @@ def main() -> None:
         stop()
         trigger.close()
         camera.close()
+        alarm.close()
 
 
 if __name__ == "__main__":

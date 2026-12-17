@@ -16,8 +16,8 @@ COMMANDS = {"reboot": ["sudo", "-n", "systemctl", "reboot"],
 LOCAL = {"127.0.0.1", "::1", "localhost"}
 
 
-def add_system_routes(app: FastAPI, cfg, stop) -> None:
-    """stop(): ends the running lot / session so its counts are saved first."""
+def add_system_routes(app: FastAPI, cfg, stop, alarm=None) -> None:
+    """stop(): ends the running lot / session so its counts are saved first. alarm: the buzzer."""
 
     @app.post("/api/system/{action}")
     def system(action: str, request: Request):
@@ -39,6 +39,16 @@ def add_system_routes(app: FastAPI, cfg, stop) -> None:
         # Answer the screen first, then go down.
         threading.Timer(1.0, lambda: subprocess.run(COMMANDS[action], check=False)).start()
         return {"ok": True, "mock": False}
+
+    @app.post("/api/alarm/test")
+    def alarm_test():
+        """Settings > Test buzzer: the buzzer output goes on for 5 seconds."""
+        if alarm is None or alarm.pin is None:
+            raise HTTPException(400, "No buzzer pin set (config.yaml, alarm: buzzer_pin).")
+        if alarm.active:
+            return {"ok": False, "pin": alarm.pin, "message": "An alert is beeping already: tap OK, checked first."}
+        alarm.test(5)
+        return {"ok": True, "pin": alarm.pin, "mock": alarm.dev is None}
 
     @app.post("/api/window/minimize")
     def minimize(request: Request):

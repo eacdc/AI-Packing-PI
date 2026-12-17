@@ -122,7 +122,7 @@ def create_packing_app(cfg, station, store, erp, work_mode) -> FastAPI:
         return {"applied": applied, "settings": cfg.tunables()}
 
     add_camera_routes(app, station)
-    add_system_routes(app, cfg, station.stop_session)
+    add_system_routes(app, cfg, station.stop_session, station.alarm)
     add_mode_routes(app, work_mode)
 
     @app.get("/api/boxes")

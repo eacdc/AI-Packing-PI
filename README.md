@@ -49,6 +49,7 @@ Before connecting the Pi:
 1. **Start lot:** choose Without cover / With cover, type part of the job number on the keypad, tap **Find**, pick the job, and tap **Start**.
 2. **New job:** the first 5 books teach the title, so they must be good books of that job. Their photos are saved and reused the next time the same job runs in the same mode.
 3. **Different book:** the screen turns red and shows the odd book next to the reference. Remove the book, then tap **OK, checked**.
+   - The **buzzer** beeps while an alert is on the screen and stops at **OK, checked**. Books keep being checked while it beeps. Settings → **Test buzzer** turns the output on for 5 seconds.
 4. **Re-teach:** use it when the reference was taught badly or the job's print changed.
 5. **History:** shows every lot with its counts and alert photos.
 
@@ -223,6 +224,6 @@ python tests/test_trial.py
 
 ## Not done yet
 
-- The beep or tower light: set `alarm.buzzer_pin` once a relay is wired.
+- The buzzer itself: the output (GPIO27, pin 13, ground pin 14) is ready, but the buzzer needs a relay or transistor module between it and the pin. Pick it once the buzzer's voltage is known.
 - Matching covered books against uncovered books.
 - Nothing has run on the real Pi, cameras, sensor or books yet.
