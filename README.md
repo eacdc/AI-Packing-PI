@@ -50,6 +50,8 @@ Before connecting the Pi:
 2. **New job:** the first 5 books teach the title, so they must be good books of that job. Their photos are saved and reused the next time the same job runs in the same mode.
 3. **Different book:** the screen turns red and shows the odd book next to the reference. Remove the book, then tap **OK, checked**.
    - The **buzzer** beeps while an alert is on the screen and stops at **OK, checked**. Books keep being checked while it beeps. Settings → **Test buzzer** turns the output on for 5 seconds.
+   - Only the book is compared, not the belt or things beside it, so a book that lies a little further on still passes. This needs light paper on a darker belt; a dark cover is compared as a whole photo, as before.
+   - **Not fully seen:** the book matches, but less than 70% of it is in the photo. It is not counted as good, and its photo is in History. Five in a row raise an alert: look at the belt, the gaps and the sensor. The limits are `min_seen` and `partial_alert_after` in `config.yaml`.
 4. **Re-teach:** use it when the reference was taught badly or the job's print changed.
 5. **History:** shows every lot with its counts and alert photos.
 

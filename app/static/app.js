@@ -13,15 +13,18 @@ function render() {
   $('job').textContent = lot ? `${lot.job_no} · ${lot.job_name}` : '';
   $('ok').textContent = lot ? lot.ok : 0;
   $('alerts').textContent = lot ? lot.alerts : 0;
+  $('partial').textContent = lot ? lot.partial : 0;
   $('rate').textContent = S.rate;
 
   let cls = 'idle', title = 'No lot running', msg = S.message;
   if (S.alert) {
-    cls = S.alert.kind === 'gap' ? 'warn' : 'alert';
+    cls = S.alert.kind === 'different' ? 'alert' : 'warn';
     title = S.alert.title;
     msg = `${S.alert.message} (${S.alert.time})` + (S.alert.count > 1 ? ` · ${S.alert.count} alerts not checked` : '');
   } else if (S.state === 'teaching') {
     cls = 'teaching'; title = `Learning ${S.teach.have} / ${S.teach.need}`;
+  } else if (S.state === 'running' && S.last && S.last.partial) {
+    cls = 'warn'; title = 'Not fully seen'; msg = `${S.last.reason}. Not counted as good.`;
   } else if (S.state === 'running') {
     cls = 'ok'; title = 'OK';
   } else if (S.state === 'teach_failed') {
@@ -39,14 +42,14 @@ function render() {
   let src, caption = 'Last book', detail = '';
   if (S.alert && S.alert.image) {
     src = `/files/${S.alert.image}`;
-    caption = 'Odd book';
+    caption = S.alert.kind === 'partial' ? 'Cut-off book' : 'Odd book';
   } else if (S.photo_seq !== null) {
     src = `/api/photo/last.jpg?n=${S.photo_seq}`;
     const l = S.last;
     if (!l) detail = '';
     else if (l.sharpness !== undefined) detail = `sharpness ${l.sharpness} · brightness ${l.brightness}`;
     else if (l.ncc !== null && l.ncc !== undefined) detail = `match ${l.ncc} · ${l.ms} ms`;
-    else if (l.inliers !== undefined) detail = `points ${l.inliers}/${l.inlier_threshold} · patch ${l.diff_patch}/${l.diff_threshold} · ${l.ms} ms`;
+    else if (l.inliers !== undefined) detail = `points ${l.inliers}/${l.inlier_threshold} · patch ${l.diff_patch}/${l.diff_threshold} · seen ${Math.round(l.seen * 100)}% · ${l.ms} ms`;
   }
   if (src && src !== shownPhoto) { $('img-last').src = src; shownPhoto = src; }
   if (!src && shownPhoto) { $('img-last').removeAttribute('src'); shownPhoto = null; }
@@ -84,15 +87,15 @@ async function openHistory() {
   const { lots } = await api('/api/lots');
   const rows = lots.map((l) => `<tr data-lot="${l.id}"><td>${esc(l.started.replace('T', ' '))}</td>` +
     `<td>${esc(l.job_no)}<br><span class="hint">${esc(l.job_name)}</span></td><td>${l.mode === 'cover' ? 'With cover' : 'Without cover'}</td>` +
-    `<td class="num">${l.ok}</td><td class="num">${l.alerts}</td></tr>`).join('');
-  $('history-body').innerHTML = `<table><tr><th>Started</th><th>Job</th><th>Mode</th><th class="num">Good</th><th class="num">Alerts</th></tr>${rows}</table>`;
+    `<td class="num">${l.ok}</td><td class="num">${l.alerts}</td><td class="num">${l.partial}</td></tr>`).join('');
+  $('history-body').innerHTML = `<table><tr><th>Started</th><th>Job</th><th>Mode</th><th class="num">Good</th><th class="num">Alerts</th><th class="num">Not fully seen</th></tr>${rows}</table>`;
   $('history-body').querySelectorAll('tr[data-lot]').forEach((tr) => tr.addEventListener('click', () => showLot(tr.dataset.lot)));
   openDialog('dlg-history');
 }
 
 async function showLot(id) {
   const { alerts } = await api(`/api/lots/${id}/alerts`);
-  $('history-title').textContent = `Lot ${id}: ${alerts.length} alerts`;
+  $('history-title').textContent = `Lot ${id}: ${alerts.length} alerts and unchecked books`;
   $('history-body').innerHTML = alerts.length ? '<div class="thumbs">' + alerts.map((a) =>
     `<figure>${a.image ? `<img src="/files/${esc(a.image)}" alt="">` : ''}<figcaption><span>${esc(a.ts.slice(11))}</span><span>${esc(a.message)}</span></figcaption></figure>`).join('') + '</div>'
     : '<p class="hint">No alerts in this lot.</p>';

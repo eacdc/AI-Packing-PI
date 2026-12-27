@@ -5,6 +5,10 @@ station_name: Conveyor 1 (mock)
 mock_settings:
   books_per_hour: 6000
   odd_book_every: 25
+  cut_book_every: 10   # every Nth book lies half out of the photo
+
+matching:
+  book_area: true
 
 alarm:
   buzzer_pin: 27       # mock: the log shows ON / BEEPING / OFF

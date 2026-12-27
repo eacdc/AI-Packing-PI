@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS lots (
     id INTEGER PRIMARY KEY,
     job_no TEXT, job_name TEXT, client TEXT, mode TEXT,
     started TEXT, ended TEXT,
-    ok INTEGER DEFAULT 0, alerts INTEGER DEFAULT 0
+    ok INTEGER DEFAULT 0, alerts INTEGER DEFAULT 0, partial INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
@@ -50,6 +50,8 @@ class Store:
         self.db = sqlite3.connect(self.dir / "inspector.db", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        if "partial" not in {r["name"] for r in self.db.execute("PRAGMA table_info(lots)")}:   # older database
+            self.db.execute("ALTER TABLE lots ADD COLUMN partial INTEGER DEFAULT 0")
         with self.db:  # lots left open by a power cut or crash end at restart
             self.db.execute("UPDATE lots SET ended = ? WHERE ended IS NULL", (now(),))
 
@@ -66,9 +68,10 @@ class Store:
         with self.lock, self.db:
             self.db.execute("UPDATE lots SET ended = ? WHERE id = ?", (now(), lot_id))
 
-    def update_counts(self, lot_id: int, ok: int, alerts: int) -> None:
+    def update_counts(self, lot_id: int, ok: int, alerts: int, partial: int = 0) -> None:
         with self.lock, self.db:
-            self.db.execute("UPDATE lots SET ok = ?, alerts = ? WHERE id = ?", (ok, alerts, lot_id))
+            self.db.execute("UPDATE lots SET ok = ?, alerts = ?, partial = ? WHERE id = ?",
+                            (ok, alerts, partial, lot_id))
 
     def add_event(self, lot_id: int | None, kind: str, message: str, image: str | None = None,
                   detail: str | None = None) -> None:

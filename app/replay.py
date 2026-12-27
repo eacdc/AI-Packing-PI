@@ -23,6 +23,7 @@ from .trial import compress, read_truth, write_truth
 
 # Settings that only change a limit, not the scores themselves.
 DECISION_KEYS = {("matching", "diff_factor"), ("matching", "diff_min_patch"),
+                 ("matching", "min_seen"), ("matching", "partial_alert_after"),
                  ("packing", "patch_factor"), ("packing", "min_patch_gap")}
 
 
@@ -106,8 +107,8 @@ def _score(rec: dict):
         if m.use_ncc:
             page = m.prepare(img)
             return {"ncc": max(m._ncc(page, r) for r in m.refs)}
-        n, patch = m.score_page(m.prepare(img))
-        return {"n": n, "patch": patch}
+        n, patch, seen = m.score_book(m.prepare(img))
+        return {"n": n, "patch": patch, "seen": seen}
     return {"full": score_titles(img, _W["matchers"].for_book(rec))}
 
 
@@ -142,10 +143,11 @@ def decide(trial: Trial, scores: list, settings: dict) -> list[dict]:
                          ncc=round(s["ncc"], 3), patch_ratio=None, point_ratio=None)
             else:
                 m.set_diff_threshold(settings["matching"])
-                r = m.decide(s["n"], s["patch"])
-                v.update(flag=not r.same, reason=r.reason, n=s["n"], patch=min(s["patch"], 10 ** 6),
-                         n_limit=m.inlier_threshold, patch_limit=m.diff_threshold,
-                         point_ratio=s["n"] / max(m.inlier_threshold, 1),
+                r = m.decide(s["n"], s["patch"], s["seen"])
+                v.update(flag=not r.same and not r.partial, partial=r.partial, seen=r.seen,
+                         reason=r.reason, n=s["n"], patch=min(s["patch"], 10 ** 6),
+                         n_limit=r.inlier_threshold, patch_limit=m.diff_threshold,
+                         point_ratio=s["n"] / max(r.inlier_threshold, 1),
                          patch_ratio=min(s["patch"], 10 ** 6) / max(m.diff_threshold, 1))
         else:
             ms = matchers.for_book(rec)
@@ -170,7 +172,7 @@ def judge(trial: Trial, verdicts: list[dict]) -> dict:
         res["unscored"] = len(verdicts)
         return res
     if trial.station == "conveyor":
-        res.update(caught=0, missed=0, false_alarm=0, passed=0)
+        res.update(caught=0, missed=0, false_alarm=0, passed=0, not_seen=0)
         for v in verdicts:
             label = trial.truth.get(v["seq"], "same")
             if label == "skip" or v.get("skipped"):
@@ -180,6 +182,8 @@ def judge(trial: Trial, verdicts: list[dict]) -> dict:
             v["truth"] = "odd" if odd else "same"
             res["scored"] += 1
             key = ("caught" if v["flag"] else "missed") if odd else ("false_alarm" if v["flag"] else "passed")
+            if v.get("partial"):       # neither passed nor alerted: the station says it could not check it
+                key = "not_seen"
             res[key] += 1
             if key in ("missed", "false_alarm"):
                 v["outcome"] = key
@@ -271,7 +275,9 @@ def speed(trial: Trial) -> dict:
 
 def changed_vs_live(trial: Trial, verdicts: list[dict]) -> list[int]:
     if trial.station == "conveyor":
-        return [v["seq"] for v in verdicts if not v.get("skipped") and v["flag"] != (not v["live"].get("same"))]
+        return [v["seq"] for v in verdicts if not v.get("skipped") and
+                (v["flag"], bool(v.get("partial"))) != (not v["live"].get("same") and not v["live"].get("partial"),
+                                                        bool(v["live"].get("partial")))]
     return [v["seq"] for v in verdicts if not v.get("skipped") and v["pick"] != v["live"].get("result")]
 
 
@@ -379,7 +385,7 @@ th:first-child, td:first-child { text-align:left; }
 def _ph(v: dict, station: str, names: dict) -> str:
     seq = v["seq"]
     if station == "conveyor":
-        verdict = "ALERT" if v.get("flag") else "ok"
+        verdict = "ALERT" if v.get("flag") else "not fully seen" if v.get("partial") else "ok"
         line = (f"points {v.get('n', '-')}/{v.get('n_limit', '-')} · patch {v.get('patch', '-')}/{v.get('patch_limit', '-')}"
                 if v.get("patch_ratio") is not None else f"ncc {v.get('ncc', '-')}")
     else:
@@ -410,7 +416,8 @@ def write_report(trial: Trial, result: dict, settings: dict, sweep: list[tuple[s
                      "truth.draft.txt: check it, correct it and save it as truth.txt, then run the replay again.</p>")
     elif st == "conveyor":
         cards += [("Missed odd books", result["missed"]), ("False alarms", result["false_alarm"]),
-                  ("Odd books caught", result["caught"]), ("Good books passed", result["passed"])]
+                  ("Odd books caught", result["caught"]), ("Good books passed", result["passed"]),
+                  ("Not fully seen", result["not_seen"])]
     else:
         cards += [("Counted as wrong title", result["wrong_title"]), ("Foreign book counted", result["foreign_counted"]),
                   ("Good book rejected", result["rejected"]), ("Foreign caught", result["caught"]),

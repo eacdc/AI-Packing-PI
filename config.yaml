@@ -33,6 +33,9 @@ matching:
   diff_factor: 3.0     # ... (or 3x the patch seen between the reference photos, whichever is bigger)
   min_keypoints: 60    # pages with less print than this use whole-image comparison
   ncc_threshold: 0.6
+  book_area: true      # compare only the paper, not the belt and things beside it (needs light paper on a dark belt)
+  min_seen: 0.7        # less of the book than this in the photo = "Not fully seen", not counted as good
+  partial_alert_after: 5   # this many "Not fully seen" in a row raise an alert (0 = never)
 
 alarm:
   buzzer_pin: 27       # BCM GPIO number (physical pin 13; ground on pin 14), drives the buzzer relay/transistor

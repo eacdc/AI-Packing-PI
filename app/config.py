@@ -20,7 +20,8 @@ DEFAULTS = {
                "max_pulse_ms": 900},
     "matching": {"reference_count": 5, "work_width": 640, "orb_features": 800, "min_inliers": 15,
                  "inlier_ratio": 0.35, "diff_level": 50, "diff_min_patch": 100, "diff_factor": 3.0,
-                 "min_keypoints": 60, "ncc_threshold": 0.6},
+                 "min_keypoints": 60, "ncc_threshold": 0.6,
+                 "book_area": False, "min_seen": 0.7, "partial_alert_after": 5},
     "alarm": {"buzzer_pin": None, "active_high": True, "beep_on_ms": 500, "beep_off_ms": 500},
     "storage": {"save_ok_every": 200, "jpeg_quality": 85},
     "trial": {"record": False, "folder": "trials"},   # record every photo for scripts/replay.py

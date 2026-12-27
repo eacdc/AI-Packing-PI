@@ -74,6 +74,7 @@ main {
 @keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.25); } }
 
 .counters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.counters.four { grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .counters div {
   background: var(--panel);
   border: 1px solid var(--line);

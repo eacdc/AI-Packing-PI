@@ -49,6 +49,7 @@ class MockLine:
     def __init__(self, cfg: dict, size=(1280, 800)):
         self.period = 3600.0 / float(cfg["books_per_hour"])
         self.odd_every = int(cfg.get("odd_book_every") or 0)
+        self.cut_every = int(cfg.get("cut_book_every") or 0)
         self.size = size
         self.count = 0
         self.current = NORMAL
@@ -73,7 +74,11 @@ class MockLine:
 
     def frame(self) -> np.ndarray:
         seed, title = self.current
-        return render_page(seed, title, self.size, shot_seed=self.count)
+        photo = render_page(seed, title, self.size, shot_seed=self.count)
+        if self.cut_every and self.count > 20 and self.count % self.cut_every == 0:   # after teaching
+            photo = np.roll(photo, self.size[0] // 2, axis=1)
+            photo[:, :self.size[0] // 2] = 40
+        return photo
 
     def truth(self, seq: int) -> str | None:
         """For trial recordings: "odd" if book number seq was a different title."""

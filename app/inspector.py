@@ -26,6 +26,7 @@ class Inspector(PhotoStation):
         self.alert: dict | None = None
         self.ref_photo: np.ndarray | None = None
         self.ref_version = 0
+        self._partial_run = 0        # books in a row that were not fully in the photo
         self._book_times: deque[float] = deque(maxlen=500)
         super().__init__(cfg, camera, store, alarm)
 
@@ -84,7 +85,7 @@ class Inspector(PhotoStation):
             self.message = "Checking every book."
             self.teach_images = []
         self.store.add_event(self.lot["id"], "info", "Taught", detail=json.dumps(report))
-        self.store.update_counts(self.lot["id"], self.lot["ok"], self.lot["alerts"])
+        self.store.update_counts(self.lot["id"], self.lot["ok"], self.lot["alerts"], self.lot["partial"])
 
     def _build_matcher(self, images: list[np.ndarray]) -> dict:
         matcher = PageMatcher(self.cfg["matching"])
@@ -107,15 +108,36 @@ class Inspector(PhotoStation):
                 lot["ok"] += 1
                 every = self.cfg["storage"]["save_ok_every"]
                 save_sample = every and lot["ok"] % every == 0
+            elif result.partial:
+                lot["partial"] += 1
+                save_sample = False
             else:
                 lot["alerts"] += 1
                 save_sample = False
         if save_sample:
             self.store.save_photo("samples", photo)
-        if not result.same:
+        if result.partial:
+            self._not_fully_seen(lot, photo, result)
+        else:
+            self._partial_run = 0
+        if not result.same and not result.partial:
             image = self.store.save_photo("alerts", photo)
             self._raise_alert("different", "Different book!", result.reason, image, result.to_dict())
-        self.store.update_counts(lot["id"], lot["ok"], lot["alerts"])
+        self.store.update_counts(lot["id"], lot["ok"], lot["alerts"], lot["partial"])
+
+    def _not_fully_seen(self, lot: dict, photo: np.ndarray, result) -> None:
+        """Matches as far as it shows, but is cut off: kept in History, and an alert if it keeps happening."""
+        image = self.store.save_photo("alerts", photo)
+        self._partial_run += 1
+        limit = int(self.cfg["matching"]["partial_alert_after"])
+        if limit and self._partial_run >= limit:
+            self._partial_run = 0
+            self._raise_alert("partial", "Books not fully seen",
+                              f"{limit} books in a row were cut off in the photo, so they are not checked. "
+                              "Look at the belt, the gaps and the sensor.", image, result.to_dict())
+        else:
+            self.store.add_event(lot["id"], "partial", f"Not fully seen: {result.reason}", image,
+                                 json.dumps(result.to_dict()))
 
     def _raise_alert(self, kind: str, title: str, message: str, image: str | None = None,
                      detail: dict | None = None) -> None:
@@ -123,8 +145,11 @@ class Inspector(PhotoStation):
             if self.lot is None:
                 return
             unacked = (self.alert or {}).get("count", 0) + 1
-            self.alert = {"kind": kind, "title": title, "message": message, "image": image,
-                          "time": time.strftime("%H:%M:%S"), "count": unacked}
+            if self.alert and self.alert["kind"] == "different" and kind != "different":
+                self.alert["count"] = unacked     # keep the odd book on the screen until it is checked
+            else:
+                self.alert = {"kind": kind, "title": title, "message": message, "image": image,
+                              "time": time.strftime("%H:%M:%S"), "count": unacked}
             lot_id = self.lot["id"]
         self.store.add_event(lot_id, kind, message, image, json.dumps(detail) if detail else None)
         self._changed()
@@ -144,8 +169,10 @@ class Inspector(PhotoStation):
         refs = [] if reteach else self.store.load_refs(job_no, mode)
         with self.lock:
             self.lot = {"id": lot_id, "job_no": job_no, "job_name": job_name, "client": client,
-                        "mode": mode, "ok": 0, "alerts": 0, "started": time.strftime("%H:%M")}
+                        "mode": mode, "ok": 0, "alerts": 0, "partial": 0,
+                        "started": time.strftime("%H:%M")}
             self.alert, self.last = None, None
+            self._partial_run = 0
             self._book_times.clear()
             self.ref_photo = None
             self.ref_version += 1
@@ -185,7 +212,7 @@ class Inspector(PhotoStation):
             self.lot, self.matcher, self.alert = None, None, None
             self.state, self.message = "idle", "Tap Start lot to begin."
         if lot:
-            self.store.update_counts(lot["id"], lot["ok"], lot["alerts"])
+            self.store.update_counts(lot["id"], lot["ok"], lot["alerts"], lot["partial"])
             self.store.end_lot(lot["id"])
             self.stop_trial(ok=lot["ok"], alerts=lot["alerts"])
         self._changed()
