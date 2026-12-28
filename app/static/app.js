@@ -93,13 +93,27 @@ async function openHistory() {
   openDialog('dlg-history');
 }
 
-async function showLot(id) {
-  const { alerts } = await api(`/api/lots/${id}/alerts`);
-  $('history-title').textContent = `Lot ${id}: ${alerts.length} alerts and unchecked books`;
+// kind: only these photos ("different" or "partial"), or all of the lot when left out.
+async function showLot(id, kind, title) {
+  const all = (await api(`/api/lots/${id}/alerts`)).alerts;
+  const alerts = kind ? all.filter((a) => a.kind === kind) : all;
+  $('history-title').textContent = title ? `${title}: ${alerts.length}` : `Lot ${id}: ${alerts.length} alerts and unchecked books`;
+  $('history-body').scrollTop = 0;
   $('history-body').innerHTML = alerts.length ? '<div class="thumbs">' + alerts.map((a) =>
-    `<figure>${a.image ? `<img src="/files/${esc(a.image)}" alt="">` : ''}<figcaption><span>${esc(a.ts.slice(11))}</span><span>${esc(a.message)}</span></figcaption></figure>`).join('') + '</div>'
-    : '<p class="hint">No alerts in this lot.</p>';
+    `<figure>${a.image ? `<img loading="lazy" src="/files/${esc(a.image)}" alt="">` : ''}<figcaption><span>${esc(a.ts.slice(11))}</span><span>${esc(a.message)}</span></figcaption></figure>`).join('') + '</div>'
+    : `<p class="hint">${title ? 'No photos here yet.' : 'No alerts in this lot.'}</p>`;
 }
+
+// The Alerts and Not fully seen counters open their own photos: this lot's, or the last one's.
+async function openCard(kind, name) {
+  const lot = S && S.lot ? S.lot : (await api('/api/lots')).lots[0];
+  $('history-title').textContent = name;
+  $('history-body').innerHTML = '<p class="hint">No lot yet.</p>';
+  if (lot) await showLot(lot.id, kind, `${name} · ${lot.job_no}`);
+  openDialog('dlg-history');
+}
+$('card-alerts').addEventListener('click', () => openCard('different', 'Alerts'));
+$('card-partial').addEventListener('click', () => openCard('partial', 'Not fully seen'));
 
 $('btn-start').addEventListener('click', () => { $('chk-reteach').checked = false; openJobPicker(); });
 $('btn-stop').addEventListener('click', () => { if (confirm('Stop this lot?')) api('/api/lot/stop', {}); });

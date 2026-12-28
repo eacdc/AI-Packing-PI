@@ -66,6 +66,10 @@ class PhotoStation:
         """Reduce a frame before it waits in the queue (keeps a deep queue small in memory)."""
         return frame
 
+    def on_signal(self, t: float) -> dict | None:
+        """Called first for every sensor signal: notes to keep with it, or None if it is no book."""
+        return {}
+
     def on_dropped(self) -> None:
         """A book's photo was lost because checking fell too far behind."""
 
@@ -75,9 +79,11 @@ class PhotoStation:
         self.stop_trial()
         if not self.cfg["trial"]["record"]:
             return
+        from .matcher import ignore_boxes
         from .trial import TrialRecorder
 
         settings = {k: self.cfg[k] for k in ("matching", "packing", "sensor", "camera")}
+        settings["matching"] = {**settings["matching"], "ignore": ignore_boxes(self.cfg["camera"])}
         self.trial = TrialRecorder(self.cfg.data_dir / self.cfg["trial"]["folder"], self.cfg["station"],
                                    info, settings, self.trial_truth)
 
@@ -95,6 +101,7 @@ class PhotoStation:
                     sensor_t=round(trig["t"] - trial.t0, 3),
                     pulse_ms=round((end - trig["t"]) * 1000, 1) if end else None,
                     lag_ms=round((time.monotonic() - trig["t"]) * 1000, 1),
+                    late_ms=trig.get("late_ms"),
                     queued=self.process_q.qsize(), **info)
 
     def record_event(self, kind: str, **info) -> None:
@@ -109,8 +116,12 @@ class PhotoStation:
     # ---- sensor callbacks (keep these fast) --------------------------------
 
     def on_book_start(self, t: float) -> None:
+        extra = self.on_signal(t)
+        if extra is None:
+            self._current = None      # its end is not the end of a book either
+            return
         self._seq += 1
-        trig = {"seq": self._seq, "t": t, "end": None}
+        trig = {"seq": self._seq, "t": t, "end": None, **extra}
         self._current = trig
         try:
             self.capture_q.put_nowait(trig)
@@ -130,7 +141,8 @@ class PhotoStation:
         while True:
             trig = self.capture_q.get()
             sensor = self.cfg["sensor"]
-            wait = trig["t"] + sensor["capture_delay_ms"] / 1000 - time.monotonic()
+            due = trig["t"] + sensor["capture_delay_ms"] / 1000
+            wait = due - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
             end = trig["end"]
@@ -138,7 +150,9 @@ class PhotoStation:
                 self.record_event("blip", seq=trig["seq"], pulse_ms=round((end - trig["t"]) * 1000, 1))
                 continue  # noise blip, not a book
             try:
-                frame = self.shrink(self.camera.grab())
+                frame = self.camera.grab()
+                trig["late_ms"] = round((time.monotonic() - due) * 1000)
+                frame = self.shrink(frame)
             except Exception:
                 log.exception("camera grab failed")
                 continue

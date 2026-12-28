@@ -6,6 +6,10 @@ mock_settings:
   books_per_hour: 6000
   odd_book_every: 25
   cut_book_every: 10   # every Nth book lies half out of the photo
+  second_signal_every: 7   # at every Nth book the sensor signals twice
+
+sensor:
+  second_signal: 0.6
 
 matching:
   book_area: true

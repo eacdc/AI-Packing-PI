@@ -83,6 +83,10 @@ main {
   display: flex;
   flex-direction: column;
 }
+.counters button {
+  padding: 6px 8px; min-height: 0; display: flex; flex-direction: column; align-items: flex-start;
+  justify-content: flex-start; text-align: left; font-weight: 400;
+}
 .counters b { font-size: 28px; font-variant-numeric: tabular-nums; }
 .counters span { font-size: 12px; color: var(--muted); }
 .counters .bad b { color: #f87171; }
@@ -295,7 +299,10 @@ body.packing .start-grid { grid-template-columns: 240px 1fr; }
 .history-body tr[data-lot] { cursor: pointer; }
 .history-body .num { text-align: right; font-variant-numeric: tabular-nums; }
 .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
-.thumbs figure { height: 130px; }
+.thumbs figure { display: flex; flex-direction: column; }
+.thumbs figure img { height: 112px; }
+.thumbs figcaption { position: static; display: block; background: var(--panel-2); }
+.thumbs figcaption span:first-child { font-weight: 600; margin-right: 6px; }
 
 /* header: Online / Offline and Minimize */
 header .mode-btn, header .min-btn { min-height: 30px; padding: 0 10px; font-size: 13px; border-radius: 999px; }

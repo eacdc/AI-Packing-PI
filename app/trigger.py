@@ -17,8 +17,14 @@ class SensorTrigger:
         self.dev = DigitalInputDevice(cfg["pin"], pull_up=bool(cfg["active_low"]))
 
     def start(self, on_book_start: Callable[[float], None], on_book_end: Callable[[float], None]) -> None:
-        self.dev.when_activated = lambda: on_book_start(time.monotonic())
-        self.dev.when_deactivated = lambda: on_book_end(time.monotonic())
+        self.dev.when_activated = lambda: on_book_start(self._edge_time(self.dev.active_time))
+        self.dev.when_deactivated = lambda: on_book_end(self._edge_time(self.dev.inactive_time))
+
+    @staticmethod
+    def _edge_time(age: float | None) -> float:
+        """When the signal really changed. On a busy Pi this code can run a good while later, and
+        counting the photo delay from then would take the photo too late."""
+        return time.monotonic() - (age if age is not None and 0 <= age < 2 else 0.0)
 
     def close(self) -> None:
         self.dev.close()

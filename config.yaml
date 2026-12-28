@@ -14,6 +14,7 @@ camera:
   gain: 4.0
   rotate: 0            # 0 / 90 / 180 / 270
   crop: null           # [x, y, w, h] in pixels after rotate, e.g. [100, 0, 1080, 800]
+  ignore: []           # fixed machine parts in front of the book: [[x, y, w, h], ...] in the photo before crop
 
 sensor:
   pin: 17              # BCM GPIO number (physical pin 11)
@@ -21,6 +22,7 @@ sensor:
   capture_delay_ms: 60 # wait after the book's front edge reaches the sensor before the photo
   min_pulse_ms: 15     # shorter pulses are noise, ignored
   max_pulse_ms: 900    # longer = no gap seen (books touching or jam) -> alert
+  second_signal: 0.6   # a signal sooner than this x the usual time between books may be the same book again (0 = off)
 
 matching:
   reference_count: 5   # good books photographed at lot start to learn the title
@@ -34,7 +36,7 @@ matching:
   min_keypoints: 60    # pages with less print than this use whole-image comparison
   ncc_threshold: 0.6
   book_area: true      # compare only the paper, not the belt and things beside it (needs light paper on a dark belt)
-  min_seen: 0.7        # less of the book than this in the photo = "Not fully seen", not counted as good
+  min_seen: 0.8        # less of the book than this in the photo = "Not fully seen", not counted as good
   partial_alert_after: 5   # this many "Not fully seen" in a row raise an alert (0 = never)
 
 alarm:

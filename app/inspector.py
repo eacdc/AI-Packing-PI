@@ -8,10 +8,12 @@ from collections import deque
 
 import numpy as np
 
-from .matcher import PageMatcher, TeachError
+from .matcher import PageMatcher, TeachError, ignore_boxes
 from .station import PhotoStation
 
 log = logging.getLogger("inspector")
+
+LATE_MS = 40    # a photo taken this long after its moment is mentioned in the message
 
 MODES = {"page": "Without cover", "cover": "With cover"}
 
@@ -28,7 +30,47 @@ class Inspector(PhotoStation):
         self.ref_version = 0
         self._partial_run = 0        # books in a row that were not fully in the photo
         self._book_times: deque[float] = deque(maxlen=500)
+        self._spacing: deque[float] = deque(maxlen=15)   # seconds from book to book, lately
+        self._last_start: float | None = None
+        self._early_books = 0        # signals in a row that came early but were whole books
         super().__init__(cfg, camera, store, alarm)
+
+    # ---- one book, one signal ----------------------------------------------
+
+    def on_signal(self, t: float) -> dict | None:
+        """The books come at an even pace, so a signal much too soon after the last book is that same
+        book again: the sensor lost it for a moment (dark print, a curled edge) and saw it once more.
+
+        Far too soon (under 0.3 of the usual time): surely the same book, no photo.
+        Rather soon: the photo decides in _check(). A real book lies in its usual place; the same
+        book again has moved on and is cut off."""
+        limit = float(self.cfg["sensor"].get("second_signal") or 0)
+        last, cur = self._last_start, self._current
+        if cur and cur["end"] is not None and \
+                (cur["end"] - cur["t"]) * 1000 < self.cfg["sensor"]["min_pulse_ms"]:
+            last = None      # that was a noise blip, not a book
+        gap = t - last if last is not None else None
+        usual = float(np.median(self._spacing)) if len(self._spacing) >= 8 else None
+        if limit and gap is not None and usual:
+            if gap < 0.3 * usual:
+                self._same_book_again(gap, usual)
+                return None
+            if gap < limit * usual:
+                return {"early": (gap, usual)}      # _last_start stays with the book before
+        self._last_start = t
+        if gap is not None and gap < (2 * usual if usual else 5.0):    # not a stop of the line
+            self._spacing.append(gap)
+        return {}
+
+    def _same_book_again(self, gap: float, usual: float) -> None:
+        lot = self.lot
+        if lot is None or self.state != "running":
+            return
+        with self.lock:
+            lot["repeats"] += 1
+        self.record_event("second_signal", gap_ms=round(gap * 1000), usual_ms=round(usual * 1000))
+        log.info("second sensor signal for the same book ignored (%.0f ms after it, books come every %.0f ms)",
+                 gap * 1000, usual * 1000)
 
     # ---- photo handling --------------------------------------------------
 
@@ -40,6 +82,8 @@ class Inspector(PhotoStation):
 
     def handle_photo(self, photo: np.ndarray, trig: dict) -> None:
         if self.state == "teaching":
+            if trig.get("early"):
+                return      # perhaps the same book again: never learn from it
             self.record(trig, photo, "teach")
             self._teach_step(photo)
         elif self.state == "running":
@@ -88,7 +132,7 @@ class Inspector(PhotoStation):
         self.store.update_counts(self.lot["id"], self.lot["ok"], self.lot["alerts"], self.lot["partial"])
 
     def _build_matcher(self, images: list[np.ndarray]) -> dict:
-        matcher = PageMatcher(self.cfg["matching"])
+        matcher = PageMatcher({**self.cfg["matching"], "ignore": ignore_boxes(self.cfg["camera"])})
         report = matcher.build(images)
         with self.lock:
             self.matcher = matcher
@@ -101,6 +145,19 @@ class Inspector(PhotoStation):
             return  # lot stopped while this photo was queued
         result = matcher.check(photo)
         self.record(trig, photo, "check", **result.to_dict())
+        if trig.get("early"):
+            if result.partial or not result.found:
+                self._same_book_again(*trig["early"])
+                return
+            self._early_books += 1
+            if self._early_books >= 3:       # the line simply runs faster now: learn its pace again
+                self._spacing.clear()
+                self._early_books = 0
+        else:
+            self._early_books = 0
+        late = trig.get("late_ms") or 0
+        if not result.same and late > LATE_MS:
+            result.reason += f" (photo taken {late} ms late)"
         with self.lock:
             self._book_times.append(time.monotonic())
             self.last = {"seq": trig["seq"], **result.to_dict()}
@@ -126,7 +183,7 @@ class Inspector(PhotoStation):
         self.store.update_counts(lot["id"], lot["ok"], lot["alerts"], lot["partial"])
 
     def _not_fully_seen(self, lot: dict, photo: np.ndarray, result) -> None:
-        """Matches as far as it shows, but is cut off: kept in History, and an alert if it keeps happening."""
+        """Too much of it is cut off to check: kept in History, and an alert if it keeps happening."""
         image = self.store.save_photo("alerts", photo)
         self._partial_run += 1
         limit = int(self.cfg["matching"]["partial_alert_after"])
@@ -167,13 +224,19 @@ class Inspector(PhotoStation):
             self.stop_lot()
         lot_id = self.store.start_lot(job_no, job_name, client, mode)
         refs = [] if reteach else self.store.load_refs(job_no, mode)
+        crop = self.cfg["camera"]["crop"]
+        if refs and crop and any(r.shape != (crop[3], crop[2]) for r in refs):
+            log.warning("references of %s/%s were taken with another camera.crop; re-teaching", job_no, mode)
+            refs = []
         with self.lock:
             self.lot = {"id": lot_id, "job_no": job_no, "job_name": job_name, "client": client,
-                        "mode": mode, "ok": 0, "alerts": 0, "partial": 0,
+                        "mode": mode, "ok": 0, "alerts": 0, "partial": 0, "repeats": 0,
                         "started": time.strftime("%H:%M")}
             self.alert, self.last = None, None
             self._partial_run = 0
             self._book_times.clear()
+            self._spacing.clear()
+            self._last_start, self._early_books = None, 0
             self.ref_photo = None
             self.ref_version += 1
         self.start_trial({"job_no": job_no, "job_name": job_name, "client": client, "mode": mode, "lot_id": lot_id})

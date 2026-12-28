@@ -51,7 +51,10 @@ Before connecting the Pi:
 3. **Different book:** the screen turns red and shows the odd book next to the reference. Remove the book, then tap **OK, checked**.
    - The **buzzer** beeps while an alert is on the screen and stops at **OK, checked**. Books keep being checked while it beeps. Settings → **Test buzzer** turns the output on for 5 seconds.
    - Only the book is compared, not the belt or things beside it, so a book that lies a little further on still passes. This needs light paper on a darker belt; a dark cover is compared as a whole photo, as before.
-   - **Not fully seen:** the book matches, but less than 70% of it is in the photo. It is not counted as good, and its photo is in History. Five in a row raise an alert: look at the belt, the gaps and the sensor. The limits are `min_seen` and `partial_alert_after` in `config.yaml`.
+   - **Not fully seen:** less than 80% of the book is in the photo, so it can't be checked. It is not counted as good and not called a different book, whatever its title. Five in a row raise an alert: look at the belt, the gaps and the sensor. The limits are `min_seen` and `partial_alert_after` in `config.yaml`.
+   - **See the photos:** tap the **Alerts** or **Not fully seen** counter to list its photos for this lot. Tap a photo to enlarge it.
+   - **One book, two signals:** the sensor can lose a book for a moment and see it again. After about 8 books the station knows the usual time between books. A signal much too soon is ignored; one that is a bit too soon is ignored if its photo shows a cut-off book, and checked like any other book if it shows a whole one. The limit is `sensor.second_signal` in `config.yaml` (0 = off).
+   - **"photo taken N ms late"** in an alert means that the Pi was too busy to take the photo in time. Close other programs on it, such as a web browser.
 4. **Re-teach:** use it when the reference was taught badly or the job's print changed.
 5. **History:** shows every lot with its counts and alert photos.
 
@@ -136,7 +139,12 @@ For a Pi that already has a copied folder: move `.env` and `data/` into the clon
 1. **Camera check:** run `python3 scripts/bench_camera.py --exposure 400 --gain 4`. It should report about 120 fps and a brightness of 80–200. If it's too dark, add light rather than raising the exposure.
 2. **Sensor check:** stop the service (`sudo systemctl stop book-inspector`), then run `python3 scripts/bench_sensor.py` with the line running. Every book should print once, with gaps above 20 ms.
 3. **On the screen:** Settings → Take test photo to aim and focus. Then run books and adjust **Photo delay after sensor** until the page is centred in "Last book".
-4. If the photo includes belt edges or the machine frame, set `camera.crop` in `config.yaml`.
+4. If the photo includes belt edges or the machine frame, set `camera.crop` in `config.local.yaml`. If a fixed machine part still covers a corner, add it to `camera.ignore` (pixels of the photo before the crop). After a new crop, the next lot teaches its title again by itself. For example:
+   ```yaml
+   camera:
+     crop: [330, 84, 950, 590]
+     ignore: [[1130, 0, 150, 228]]
+   ```
 
 ## Trials: record, then count false alarms and missed books
 

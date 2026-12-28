@@ -50,6 +50,8 @@ class MockLine:
         self.period = 3600.0 / float(cfg["books_per_hour"])
         self.odd_every = int(cfg.get("odd_book_every") or 0)
         self.cut_every = int(cfg.get("cut_book_every") or 0)
+        self.again_every = int(cfg.get("second_signal_every") or 0)
+        self.again = False      # the sensor just lost and found the same book: it has moved on by now
         self.size = size
         self.count = 0
         self.current = NORMAL
@@ -67,15 +69,24 @@ class MockLine:
             self.count += 1
             odd_n = self.count // self.odd_every if self.odd_every and self.count % self.odd_every == 0 else 0
             self.current = (SAME_SERIES if odd_n % 2 else OTHER_BOOK) if odd_n else NORMAL
+            self.again = False
             self.on_start(time.monotonic())
-            time.sleep(self.period * 0.93)  # book length vs 15 mm gap
+            rest = 0.93                         # book length vs 15 mm gap
+            if self.again_every and self.count > 20 and self.count % self.again_every == 0:
+                time.sleep(self.period * 0.4)
+                self.on_end(time.monotonic())
+                time.sleep(self.period * 0.03)
+                self.again = True
+                self.on_start(time.monotonic())
+                rest = 0.5
+            time.sleep(self.period * rest)
             self.on_end(time.monotonic())
             next_t += self.period
 
     def frame(self) -> np.ndarray:
         seed, title = self.current
         photo = render_page(seed, title, self.size, shot_seed=self.count)
-        if self.cut_every and self.count > 20 and self.count % self.cut_every == 0:   # after teaching
+        if self.again or self.cut_every and self.count > 20 and self.count % self.cut_every == 0:   # after teaching
             photo = np.roll(photo, self.size[0] // 2, axis=1)
             photo[:, :self.size[0] // 2] = 40
         return photo
