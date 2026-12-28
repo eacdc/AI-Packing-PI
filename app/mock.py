@@ -51,6 +51,7 @@ class MockLine:
         self.odd_every = int(cfg.get("odd_book_every") or 0)
         self.cut_every = int(cfg.get("cut_book_every") or 0)
         self.again_every = int(cfg.get("second_signal_every") or 0)
+        self.touch_every = int(cfg.get("touching_every") or 0)
         self.again = False      # the sensor just lost and found the same book: it has moved on by now
         self.size = size
         self.count = 0
@@ -79,6 +80,9 @@ class MockLine:
                 self.again = True
                 self.on_start(time.monotonic())
                 rest = 0.5
+            elif self.touch_every and self.count > 20 and self.count % self.touch_every == 0:
+                rest = 1.93                     # the next book touches this one
+                next_t += self.period
             time.sleep(self.period * rest)
             self.on_end(time.monotonic())
             next_t += self.period

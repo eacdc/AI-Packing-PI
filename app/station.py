@@ -70,7 +70,7 @@ class PhotoStation:
         """Called first for every sensor signal: notes to keep with it, or None if it is no book."""
         return {}
 
-    def on_dropped(self) -> None:
+    def on_dropped(self, trig: dict) -> None:
         """A book's photo was lost because checking fell too far behind."""
 
     # ---- trial recording -----------------------------------------------------
@@ -108,10 +108,10 @@ class PhotoStation:
         if self.trial:
             self.trial.event(kind, **info)
 
-    def _drop(self, seq: int, where: str) -> None:
+    def _drop(self, trig: dict, where: str) -> None:
         self.dropped += 1
-        self.record_event("dropped", seq=seq, where=where)
-        self.on_dropped()
+        self.record_event("dropped", seq=trig["seq"], where=where)
+        self.on_dropped(trig)
 
     # ---- sensor callbacks (keep these fast) --------------------------------
 
@@ -126,7 +126,7 @@ class PhotoStation:
         try:
             self.capture_q.put_nowait(trig)
         except queue.Full:
-            self._drop(trig["seq"], "camera busy")
+            self._drop(trig, "camera busy")
 
     def on_book_end(self, t: float) -> None:
         trig = self._current
@@ -155,12 +155,13 @@ class PhotoStation:
                 frame = self.shrink(frame)
             except Exception:
                 log.exception("camera grab failed")
+                self._drop(trig, "camera failed")
                 continue
             try:
                 self.process_q.put((trig, frame), timeout=0.5)
             except queue.Full:
                 log.warning("processing too slow, photo dropped")
-                self._drop(trig["seq"], "checking behind")
+                self._drop(trig, "checking behind")
 
     def _process_loop(self) -> None:
         while True:

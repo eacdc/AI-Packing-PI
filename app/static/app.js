@@ -10,7 +10,7 @@ function render() {
   $('mode').textContent = S.mode_label || '';
   $('mode').classList.toggle('hidden', !lot);
   $('rec').classList.toggle('hidden', !S.recording);
-  $('job').textContent = lot ? `${lot.job_no} · ${lot.job_name}` : '';
+  $('job').textContent = lot ? [lot.job_no, lot.job_name].filter(Boolean).join(' · ') : '';
   $('ok').textContent = lot ? lot.ok : 0;
   $('alerts').textContent = lot ? lot.alerts : 0;
   $('partial').textContent = lot ? lot.partial : 0;
@@ -20,7 +20,7 @@ function render() {
   if (S.alert) {
     cls = S.alert.kind === 'different' ? 'alert' : 'warn';
     title = S.alert.title;
-    msg = `${S.alert.message} (${S.alert.time})` + (S.alert.count > 1 ? ` · ${S.alert.count} alerts not checked` : '');
+    msg = `${S.alert.message} (${S.alert.time})` + (S.alert.count > 1 ? ` · ${S.alert.count} alerts` : '');
   } else if (S.state === 'teaching') {
     cls = 'teaching'; title = `Learning ${S.teach.have} / ${S.teach.need}`;
   } else if (S.state === 'running' && S.last && S.last.partial) {
@@ -76,8 +76,8 @@ $('btn-manual').addEventListener('click', () => {
 });
 
 $('btn-go').addEventListener('click', async () => {
-  if (!picker.job) return;
-  await api('/api/lot/start', { ...picker.job, mode: startMode, reteach: $('chk-reteach').checked });
+  if (!picker.job && !jobOptional()) return;
+  await api('/api/lot/start', { ...(picker.job || {}), mode: startMode, reteach: $('chk-reteach').checked });
   closeDialogs();
 });
 

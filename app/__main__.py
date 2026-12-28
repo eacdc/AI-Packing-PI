@@ -88,7 +88,7 @@ def main() -> None:
     if erp is not None:
         erp = ModeAwareErp(erp, work_mode, cfg.data_dir / "erp_cache")
 
-    alarm = Alarm(cfg["alarm"], mock)
+    alarm, divert = Alarm(cfg["alarm"], mock), None
     if packing:
         from .packing import PackingStation
         from .packing_server import create_packing_app
@@ -100,10 +100,12 @@ def main() -> None:
         app = create_packing_app(cfg, station, store, erp, work_mode)
         stop = station.stop_session
     else:
+        from .divert import DivertSignal
         from .inspector import Inspector
         from .server import create_app
 
-        station = Inspector(cfg, camera, store, alarm)
+        divert = DivertSignal(cfg["divert"], mock)
+        station = Inspector(cfg, camera, store, alarm, divert)
         app = create_app(cfg, station, store, erp, work_mode)
         stop = station.stop_lot
 
@@ -118,6 +120,8 @@ def main() -> None:
         trigger.close()
         camera.close()
         alarm.close()
+        if divert:
+            divert.close()
 
 
 if __name__ == "__main__":

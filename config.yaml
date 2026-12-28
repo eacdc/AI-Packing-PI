@@ -21,7 +21,9 @@ sensor:
   active_low: true     # PC817 module pulls its output low while the sensor is ON
   capture_delay_ms: 60 # wait after the book's front edge reaches the sensor before the photo
   min_pulse_ms: 15     # shorter pulses are noise, ignored
-  max_pulse_ms: 900    # longer = no gap seen (books touching or jam) -> alert
+  max_pulse_ms: 900    # longer = no gap seen (books touching) -> alert; used for the first 5 books only
+  gap_factor: 1.5      # after that: longer than this x the usual time a book takes = no gap (0 = always max_pulse_ms)
+  jam_ms: 3000         # sensor covered this long = jam: beeps until it is clear again
   second_signal: 0.6   # a signal sooner than this x the usual time between books may be the same book again (0 = off)
 
 matching:
@@ -37,13 +39,20 @@ matching:
   ncc_threshold: 0.6
   book_area: true      # compare only the paper, not the belt and things beside it (needs light paper on a dark belt)
   min_seen: 0.8        # less of the book than this in the photo = "Not fully seen", not counted as good
-  partial_alert_after: 5   # this many "Not fully seen" in a row raise an alert (0 = never)
+  partial_alert_after: 1   # this many "Not fully seen" in a row raise an alert (1 = every one, 0 = never)
 
 alarm:
   buzzer_pin: 27       # BCM GPIO number (physical pin 13; ground on pin 14), drives the buzzer relay/transistor
   active_high: true    # pin goes to 3.3 V to sound (false for a relay module that switches on a low input)
-  beep_on_ms: 500      # beeps until OK, checked is tapped
+  alert_seconds: 3     # an alert beeps this long and then closes by itself (0 = until OK, checked is tapped)
+  beep_on_ms: 500
   beep_off_ms: 500     # 0 = steady on (for a tower light)
+
+divert:                # one pulse for every book that must take the other conveyor
+  pin: 22              # BCM GPIO number (physical pin 15; ground on pin 14), drives a relay/optocoupler module
+  active_high: true    # pin goes to 3.3 V for the pulse (false for a relay module that switches on a low input)
+  delay_ms: 1000       # the pulse comes exactly this long after the book reached the sensor
+  pulse_ms: 200        # length of the pulse
 
 storage:
   save_ok_every: 200   # keep 1 of every N good photos as a sample (0 = none)

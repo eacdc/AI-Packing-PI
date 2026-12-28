@@ -163,6 +163,7 @@ def test_station_counts_cut_books_apart():
     cfg = Config(Path(__file__).resolve().parent.parent / "config.yaml")
     assert cfg["matching"]["book_area"] is True
     cfg.values["matching"] = dict(CFG)      # not this PC's own touchscreen settings
+    cfg.values["alarm"]["alert_seconds"] = 0                # an alert stays until it is looked at here
     cfg.values["trial"]["record"] = False
     cfg.data_dir = Path(tempfile.mkdtemp())
     db = sqlite3.connect(cfg.data_dir / "inspector.db")   # a database from before the new counter

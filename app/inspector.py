@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from collections import deque
 
@@ -19,7 +20,7 @@ MODES = {"page": "Without cover", "cover": "With cover"}
 
 
 class Inspector(PhotoStation):
-    def __init__(self, cfg, camera, store, alarm):
+    def __init__(self, cfg, camera, store, alarm, divert=None):
         self.state = "idle"          # idle | teaching | running | teach_failed
         self.message = "Tap Start lot to begin."
         self.lot: dict | None = None
@@ -33,6 +34,10 @@ class Inspector(PhotoStation):
         self._spacing: deque[float] = deque(maxlen=15)   # seconds from book to book, lately
         self._last_start: float | None = None
         self._early_books = 0        # signals in a row that came early but were whole books
+        self._pulses: deque[float] = deque(maxlen=15)    # seconds a book covers the sensor, lately
+        self._cover: dict | None = None     # the time the sensor is covered now (see _watch_cover)
+        self._alert_n = 0
+        self.divert = divert         # DivertSignal, or None
         super().__init__(cfg, camera, store, alarm)
 
     # ---- one book, one signal ----------------------------------------------
@@ -75,10 +80,97 @@ class Inspector(PhotoStation):
     # ---- photo handling --------------------------------------------------
 
     def on_pulse_end(self, pulse_ms: float) -> None:
-        if self.state == "running" and pulse_ms > self.cfg["sensor"]["max_pulse_ms"]:
-            self.record_event("gap", seq=self._seq, pulse_ms=round(pulse_ms, 1))
-            self._raise_alert("gap", "No gap between books",
-                              f"Sensor stayed on {pulse_ms:.0f} ms: books touching or a jam. Count may be off.")
+        if self.lot and pulse_ms >= self.cfg["sensor"]["min_pulse_ms"] and "early" not in self._current:
+            self._pulses.append(pulse_ms / 1000)
+
+    # ---- sensor covered too long: touching books, or a jam -----------------
+
+    def on_book_start(self, t: float) -> None:
+        super().on_book_start(t)
+        with self.lock:
+            self._cover = {"t": t, "extra": 0, "jam": False, "timer": None, **self._cover_limits()}
+            self._watch_cover(self._cover)
+
+    def on_book_end(self, t: float) -> None:
+        with self.lock:
+            cover, self._cover = self._cover, None
+            if cover:
+                if cover["timer"]:
+                    cover["timer"].cancel()
+                if cover["jam"]:
+                    self._jam_over(cover, t)
+                else:
+                    self._touching(cover, t - cover["t"])    # normally done by the timer already
+        super().on_book_end(t)
+
+    def _cover_limits(self) -> dict:
+        """book: seconds one book covers the sensor; limit: longer than this is more than one book."""
+        sensor = self.cfg["sensor"]
+        factor = float(sensor["gap_factor"] or 0)
+        if factor and len(self._pulses) >= 5:
+            book = float(np.median(self._pulses))
+            return {"book": book, "limit": factor * book}
+        limit = sensor["max_pulse_ms"] / 1000
+        return {"book": limit / (factor or 1.5), "limit": limit}
+
+    def _watch_cover(self, cover: dict) -> None:
+        """Look again when the next touching book, or the jam, would be certain."""
+        jam = self.cfg["sensor"]["jam_ms"] / 1000
+        due = cover["t"] + min(cover["limit"] + cover["extra"] * cover["book"], jam)
+        # 30 ms more, so an end signal that is just being handled comes first
+        cover["timer"] = threading.Timer(max(0.0, due + 0.03 - time.monotonic()), self._still_covered, (cover,))
+        cover["timer"].daemon = True
+        cover["timer"].start()
+
+    def _still_covered(self, cover: dict) -> None:
+        with self.lock:
+            if self._cover is not cover:
+                return      # the sensor is clear again
+            seconds = time.monotonic() - cover["t"]
+            if seconds >= self.cfg["sensor"]["jam_ms"] / 1000:
+                cover["jam"] = True
+                if self.state == "running":
+                    self.record_event("jam", seq=self._seq)
+                    self._raise_alert("jam", "Sensor blocked",
+                                      "The sensor has been covered too long: a jam, or the belt stopped with a "
+                                      "book in front of it. It beeps until the sensor is clear.")
+                return
+            self._touching(cover, seconds)
+            self._watch_cover(cover)
+
+    def _touching(self, cover: dict, seconds: float) -> None:
+        """Only the first of touching books gets a photo. The others are not checked: divert them."""
+        while seconds > cover["limit"] + cover["extra"] * cover["book"]:
+            cover["extra"] += 1
+            if self.state != "running":
+                continue
+            late = self._divert(cover["t"] + cover["extra"] * cover["book"], "no gap")
+            if cover["extra"] == 1:
+                self.record_event("gap", seq=self._seq, pulse_ms=round(seconds * 1000, 1))
+                self._raise_alert("gap", "No gap between books",
+                                  "Books are touching, so only the first of them was checked." + late)
+
+    def _jam_over(self, cover: dict, t: float) -> None:
+        if self.state == "running":
+            self._divert(t - cover["book"], "jam")      # the book that leaves the sensor now
+        if self.alert and self.alert["kind"] == "jam":
+            self.alert = None
+            self._changed()
+
+    # ---- books for the other conveyor --------------------------------------
+
+    def _divert(self, sensor_t: float, why: str) -> str:
+        """Pulse for a book that reached the sensor at sensor_t. Returns a note if it comes too late."""
+        if self.divert is None:
+            return ""
+        late = self.divert.schedule(sensor_t)
+        self.record_event("divert", why=why, late_ms=late)
+        log.info("divert signal: %s%s", why, f", {late} ms late" if late else "")
+        return f" (divert signal {late} ms late)" if late else ""
+
+    def on_dropped(self, trig: dict) -> None:
+        if self.state == "running":
+            self._divert(trig["t"], "no photo")         # not checked, so not good
 
     def handle_photo(self, photo: np.ndarray, trig: dict) -> None:
         if self.state == "teaching":
@@ -158,6 +250,8 @@ class Inspector(PhotoStation):
         late = trig.get("late_ms") or 0
         if not result.same and late > LATE_MS:
             result.reason += f" (photo taken {late} ms late)"
+        if not result.same:
+            result.reason += self._divert(trig["t"], "not fully seen" if result.partial else "different")
         with self.lock:
             self._book_times.append(time.monotonic())
             self.last = {"seq": trig["seq"], **result.to_dict()}
@@ -189,7 +283,8 @@ class Inspector(PhotoStation):
         limit = int(self.cfg["matching"]["partial_alert_after"])
         if limit and self._partial_run >= limit:
             self._partial_run = 0
-            self._raise_alert("partial", "Books not fully seen",
+            self._raise_alert("partial", "Not fully seen",
+                              result.reason if limit == 1 else
                               f"{limit} books in a row were cut off in the photo, so they are not checked. "
                               "Look at the belt, the gaps and the sensor.", image, result.to_dict())
         else:
@@ -202,13 +297,28 @@ class Inspector(PhotoStation):
             if self.lot is None:
                 return
             unacked = (self.alert or {}).get("count", 0) + 1
-            if self.alert and self.alert["kind"] == "different" and kind != "different":
-                self.alert["count"] = unacked     # keep the odd book on the screen until it is checked
+            shown = self.alert["kind"] if self.alert else None
+            if kind != "jam" and (shown == "jam" or shown == "different" and kind != "different"):
+                self.alert["count"] = unacked     # the one on the screen matters more
             else:
                 self.alert = {"kind": kind, "title": title, "message": message, "image": image,
                               "time": time.strftime("%H:%M:%S"), "count": unacked}
             lot_id = self.lot["id"]
+            self._alert_n += 1
+            seconds = float(self.cfg["alarm"]["alert_seconds"] or 0)
+            if seconds and self.alert["kind"] != "jam":     # a jam stays until the sensor is clear
+                timer = threading.Timer(seconds, self._alert_over, (self._alert_n,))
+                timer.daemon = True
+                timer.start()
         self.store.add_event(lot_id, kind, message, image, json.dumps(detail) if detail else None)
+        self._changed()
+
+    def _alert_over(self, n: int) -> None:
+        """The alert has beeped long enough. A newer one has its own time."""
+        with self.lock:
+            if n != self._alert_n or self.alert is None or self.alert["kind"] == "jam":
+                return
+            self.alert = None
         self._changed()
 
     def _set_ref_photo(self, photo: np.ndarray) -> None:
@@ -236,6 +346,7 @@ class Inspector(PhotoStation):
             self._partial_run = 0
             self._book_times.clear()
             self._spacing.clear()
+            self._pulses.clear()
             self._last_start, self._early_books = None, 0
             self.ref_photo = None
             self.ref_version += 1

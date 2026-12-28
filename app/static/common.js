@@ -43,9 +43,18 @@ document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('cli
 
 const picker = { query: '', job: null };
 
+// Offline, the conveyor needs no job: it learns whatever book comes first. Packing always needs one.
+function jobOptional() { return workMode === 'offline' && !!$('btn-manual'); }
+
+function pickJob(job, li) {
+  picker.job = job;
+  $('job-list').querySelectorAll('li').forEach((x) => x.classList.toggle('on', x === li));
+  $('btn-go').disabled = !job && !jobOptional();
+}
+
 function renderQuery() {
   const q = $('query');
-  q.textContent = picker.query || 'Type job no.';
+  q.textContent = picker.query || (jobOptional() ? 'Job no. not needed' : 'Type job no.');
   q.classList.toggle('empty', !picker.query);
   if ($('btn-manual')) $('btn-manual').classList.toggle('hidden', picker.query.length < 3);
 }
@@ -58,34 +67,31 @@ function renderJobs(jobs, hint) {
     const li = document.createElement('li');
     li.innerHTML = `<div class="no">${esc(job.job_no)}</div><div class="name">${esc(job.job_name)}</div>` +
       `<div class="client">${esc(job.client)}${job.order_qty ? ` · qty ${job.order_qty}` : ''}</div>`;
-    li.addEventListener('click', () => {
-      picker.job = job;
-      list.querySelectorAll('li').forEach((x) => x.classList.remove('on'));
-      li.classList.add('on');
-      $('btn-go').disabled = false;
-    });
+    // Offline, a second tap lets go of the job again, to start with a new book.
+    li.addEventListener('click', () => (picker.job === job && jobOptional() ? pickJob(null) : pickJob(job, li)));
     list.appendChild(li);
   }
 }
 
 async function openJobPicker() {
-  picker.query = ''; picker.job = null;
-  $('btn-go').disabled = true;
+  picker.query = '';
+  pickJob(null);
   renderQuery();
   openDialog('dlg-start');
   const { jobs } = await api('/api/recent-jobs');
-  renderJobs(jobs, jobs.length ? 'Recent jobs' : 'Type part of the job number and tap Find');
+  renderJobs(jobs, jobOptional() ? 'New book: just tap Start.' + (jobs.length ? ' Same book as an earlier lot: tap that lot first.' : '')
+    : jobs.length ? 'Recent jobs' : 'Type part of the job number and tap Find');
 }
 
 async function searchJobs() {
   if (picker.query.length < 2) return;
   renderJobs([], workMode === 'offline' ? 'Searching past lots…' : 'Searching ERP…');
   const { jobs, error, offline } = await api(`/api/jobs?q=${encodeURIComponent(picker.query)}`);
-  picker.job = null; $('btn-go').disabled = true;
+  pickJob(null);
   let hint;
   if (error) hint = error;
   else if (offline) hint = jobs.length ? `Offline: ${jobs.length} jobs from this station's past lots`
-    : $('btn-manual') ? 'Offline: no past lot found here. Tap Use typed number'
+    : $('btn-manual') ? 'Offline: no past lot found here. Tap Start, or Use typed number'
       : 'Offline: no past lot found here. Offline, only jobs loaded online before can be packed';
   else hint = jobs.length ? `${jobs.length} open jobs` : 'No open job found';
   renderJobs(jobs, hint);
@@ -114,7 +120,8 @@ chooser.innerHTML =
   '<h2>How do you want to work?</h2>' +
   '<div class="mode-options">' +
   '<button data-work="online" class="primary"><b>Online</b><span>Job list and box labels from the ERP. Needs internet.</span></button>' +
-  '<button data-work="offline"><b>Offline</b><span>No internet needed. Pick jobs this station ran before, or type the job number.</span></button>' +
+  '<button data-work="offline"><b>Offline</b><span>No internet needed. ' +
+  ($('btn-manual') ? 'No job number needed: just start.' : 'Only jobs that were loaded online before.') + '</span></button>' +
   '</div><p class="hint">Book checking works the same in both. You can change this later: tap Online / Offline at the top.</p>';
 document.body.appendChild(chooser);
 
@@ -237,6 +244,20 @@ $('btn-buzzer').addEventListener('click', async () => {
     $('photo-info').textContent = `Buzzer output ON for 5 seconds on ${pin}` + (res.mock ? ' (mock run: nothing switched)' : '');
     setTimeout(() => {
       if ($('photo-info').textContent.startsWith('Buzzer output ON')) $('photo-info').textContent = 'Buzzer output OFF again';
+    }, 5000);
+  } catch (e) {
+    $('photo-info').textContent = e.message;
+  }
+});
+
+// Divert output on for 5 s: 3.3 V between pin 15 and pin 14, or the relay clicks.
+if ($('btn-divert')) $('btn-divert').addEventListener('click', async () => {
+  try {
+    const res = await api('/api/divert/test', {});
+    const pin = res.pin === 22 ? 'pin 15 (GPIO22)' : `GPIO${res.pin}`;
+    $('photo-info').textContent = `Divert output ON for 5 seconds on ${pin}` + (res.mock ? ' (mock run: nothing switched)' : '');
+    setTimeout(() => {
+      if ($('photo-info').textContent.startsWith('Divert output ON')) $('photo-info').textContent = 'Divert output OFF again';
     }, 5000);
   } catch (e) {
     $('photo-info').textContent = e.message;

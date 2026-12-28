@@ -270,7 +270,7 @@ class PackingStation(PhotoStation):
             return frame
         return cv2.resize(frame, (width, round(frame.shape[0] * width / frame.shape[1])), interpolation=cv2.INTER_AREA)
 
-    def on_dropped(self) -> None:
+    def on_dropped(self, trig: dict) -> None:
         self._raise_alert("missed_photo", "Book photo missed",
                           "Checking fell too far behind and one book was not photographed. Recount this box.")
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request
@@ -79,11 +80,15 @@ def create_app(cfg, inspector, store, erp, work_mode) -> FastAPI:
     @app.post("/api/lot/start")
     def start_lot(body: dict = Body(...)):
         job_no = str(body.get("job_no") or "").strip()
+        reteach = bool(body.get("reteach"))
         if not job_no:
-            raise HTTPException(400, "job_no is required")
+            if not work_mode.offline:
+                raise HTTPException(400, "job_no is required")
+            # Offline needs no job number: the lot is named by its start, and always learns its book.
+            job_no, reteach = time.strftime("Offline %d-%m-%Y %H:%M"), True
         try:
             inspector.start_lot(job_no, str(body.get("job_name") or ""), str(body.get("client") or ""),
-                                str(body.get("mode") or "page"), bool(body.get("reteach")))
+                                str(body.get("mode") or "page"), reteach)
         except ValueError as e:
             raise HTTPException(400, str(e))
         return inspector.snapshot()
@@ -107,6 +112,17 @@ def create_app(cfg, inspector, store, erp, work_mode) -> FastAPI:
     def test_photo():
         inspector.test_photo()
         return inspector.snapshot()
+
+    @app.post("/api/divert/test")
+    def divert_test():
+        """Settings > Test divert: the divert output goes on for 5 seconds."""
+        divert = inspector.divert
+        if divert is None or divert.pin is None:
+            raise HTTPException(400, "No divert pin set (config.yaml, divert: pin).")
+        if inspector.lot:
+            raise HTTPException(409, "Stop the lot first: the test would send books to the other conveyor.")
+        divert.test(5)
+        return {"ok": True, "pin": divert.pin, "mock": divert.dev is None}
 
     @app.get("/api/settings")
     def get_settings():

@@ -31,6 +31,24 @@ Before connecting the Pi:
 
 **The 15 mm gap:** mount the sensor close to the books (30–50 mm), with nothing shiny behind the gap, so it switches off cleanly in every gap. Set sensitivity with `scripts/bench_sensor.py` running. If the sensor ever sees two books as one, the app raises a "No gap between books" alert.
 
+### Divert signal (books for the other conveyor)
+
+The Pi gives **one pulse for every book that is not certainly good**. The line's own controller (PLC) opens the other route for that book and its neighbours: 2 before, the book itself, 2 after.
+
+| From | To |
+|---|---|
+| Pi GPIO22 (pin 15) | Input of a relay or optocoupler module that switches on 3.3 V |
+| Pi GND (pin 14) | GND of that module |
+| Contact of the module | Input of the PLC |
+
+Never connect the PLC, or 24 V, to the Pi itself.
+
+- **When:** exactly `divert.delay_ms` (1000 ms, Settings → **Divert signal after sensor**) after the book reached the sensor. The pulse lasts `divert.pulse_ms` (200 ms).
+- **For which books:** Different book, Not fully seen, every touching book after the first (they are not photographed), and a book whose photo was lost. Not while the first 5 books are being learned.
+- **For the PLC:** with *T* = travel time from the sensor to the diverter and *P* = time from book to book, open at *T* − 2*P* − delay after the pulse and close at *T* + 2*P* − delay, with half a book of margin on both sides. *T* must therefore be longer than 2.5 *P* + the delay + the time the diverter needs to move. A second pulse while the route is open must extend it. Counting time only works at a steady belt speed; if the belt stops or changes speed, use an encoder or a second sensor at the diverter.
+- **"divert signal N ms late"** in an alert means that the check took longer than the delay: raise the delay by more than that, and tell whoever set the PLC.
+- **Test:** stop the lot, then Settings → **Test divert** turns the output on for 5 seconds.
+
 ### Speed (5000–6000 books per hour)
 
 | | Value |
@@ -44,14 +62,17 @@ Before connecting the Pi:
 
 ### Daily use
 
-0. **Online or Offline:** asked each time the station starts. **Online** finds jobs (and, at packing, box labels) in the ERP and needs internet. **Offline** uses no internet: Find searches the jobs this station ran before, or tap **Use typed number**. Offline, the packing station can only pack jobs whose label list it loaded online before. Tap Online / Offline at the top of the screen to change it. Checking books works the same in both.
+0. **Online or Offline:** asked each time the station starts. **Online** finds jobs (and, at packing, box labels) in the ERP and needs internet. **Offline** uses no internet: the conveyor needs no job number (tap **Start lot**, then **Start**), and Find searches the jobs this station ran before. Offline, the packing station can only pack jobs whose label list it loaded online before. Tap Online / Offline at the top of the screen to change it. Checking books works the same in both.
    - **Minimize** (top right) hides the screen to use the desktop; the station keeps checking books. Bring it back from the taskbar, or the Raspberry menu → Accessories → **Book Inspector**.
 1. **Start lot:** choose Without cover / With cover, type part of the job number on the keypad, tap **Find**, pick the job, and tap **Start**.
+   - **Offline:** choose Without cover / With cover and tap **Start**. The lot is named by its date and time and learns its book from the first 5 books. Nothing tells the station which title it should be, so look at the reference photo yourself. To go on with the same book as an earlier lot, tap that lot in the list first; its photos are used again.
 2. **New job:** the first 5 books teach the title, so they must be good books of that job. Their photos are saved and reused the next time the same job runs in the same mode.
-3. **Different book:** the screen turns red and shows the odd book next to the reference. Remove the book, then tap **OK, checked**.
-   - The **buzzer** beeps while an alert is on the screen and stops at **OK, checked**. Books keep being checked while it beeps. Settings → **Test buzzer** turns the output on for 5 seconds.
+3. **Different book:** the screen turns red and shows the odd book next to the reference. The book gets a divert signal.
+   - The **buzzer** beeps for 3 seconds (`alarm.alert_seconds`) and the alert closes by itself; **OK, checked** closes it sooner. Books keep being checked all the time. Settings → **Test buzzer** turns the output on for 5 seconds.
    - Only the book is compared, not the belt or things beside it, so a book that lies a little further on still passes. This needs light paper on a darker belt; a dark cover is compared as a whole photo, as before.
-   - **Not fully seen:** less than 80% of the book is in the photo, so it can't be checked. It is not counted as good and not called a different book, whatever its title. Five in a row raise an alert: look at the belt, the gaps and the sensor. The limits are `min_seen` and `partial_alert_after` in `config.yaml`.
+   - **Not fully seen:** less than 80% of the book is in the photo, so it can't be checked. It is not counted as good and not called a different book, whatever its title. Every one beeps and gets a divert signal. The limits are `min_seen` and `partial_alert_after` in `config.yaml`.
+   - **No gap between books:** the sensor stayed covered 1.5 times as long as one book usually takes (`sensor.gap_factor`). The station learns the usual time from the last books; for the first 5 it uses Settings → **Gap alarm after**.
+   - **Sensor blocked:** covered for 3 seconds (`sensor.jam_ms`): a jam, or the belt stopped with a book in front of the sensor. It beeps until the sensor is clear or **OK, checked** is tapped.
    - **See the photos:** tap the **Alerts** or **Not fully seen** counter to list its photos for this lot. Tap a photo to enlarge it.
    - **One book, two signals:** the sensor can lose a book for a moment and see it again. After about 8 books the station knows the usual time between books. A signal much too soon is ignored; one that is a bit too soon is ignored if its photo shows a cut-off book, and checked like any other book if it shows a whole one. The limit is `sensor.second_signal` in `config.yaml` (0 = off).
    - **"photo taken N ms late"** in an alert means that the Pi was too busy to take the photo in time. Close other programs on it, such as a web browser.
@@ -227,7 +248,7 @@ python tests/test_trial.py
 | `app/packing.py`, `app/packing_server.py`, `static/packing.html`, `static/packing.js` | Packing station |
 | `app/barcode.py` | Reads the Code 39 box label (zxing-cpp) |
 | `app/erp.py` | Read-only IndusEnterprise (Kolkata) lookups: job search, a job's label list, one label's titles |
-| `app/camera.py`, `app/trigger.py`, `app/alarm.py` | Pi hardware (ribbon or USB camera, sensor input, optional buzzer) |
+| `app/camera.py`, `app/trigger.py`, `app/alarm.py`, `app/divert.py` | Pi hardware (ribbon or USB camera, sensor input, optional buzzer, divert signal) |
 | `app/store.py` | SQLite log, packed boxes, alert photos, reference photos (`data/`) |
 | `app/trial.py`, `app/replay.py`, `scripts/replay.py` | Trial recording, and replay with scoring against a truth list |
 | `scripts/install.sh`, `scripts/update.sh` | One-time Pi setup; pull the latest code and restart |
@@ -235,5 +256,6 @@ python tests/test_trial.py
 ## Not done yet
 
 - The buzzer itself: the output (GPIO27, pin 13, ground pin 14) is ready, but the buzzer needs a relay or transistor module between it and the pin. Pick it once the buzzer's voltage is known.
+- The divert signal: the output (GPIO22, pin 15, ground pin 14) is ready, but it needs a relay or optocoupler module, and the PLC side is up to the line's engineer.
 - Matching covered books against uncovered books.
 - Nothing has run on the real Pi, cameras, sensor or books yet.

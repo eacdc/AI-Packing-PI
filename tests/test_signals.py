@@ -26,6 +26,7 @@ def station() -> Inspector:
     cfg = Config(Path(__file__).resolve().parent.parent / "config.yaml")
     assert cfg["sensor"]["second_signal"] > 0
     cfg.values["matching"] = dict(CFG)
+    cfg.values["alarm"]["alert_seconds"] = 0
     cfg.values["trial"]["record"] = False
     cfg.data_dir = Path(tempfile.mkdtemp())
     return Inspector(cfg, None, Store(cfg.data_dir), Alarm({}, True))

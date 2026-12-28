@@ -7,12 +7,18 @@ mock_settings:
   odd_book_every: 25
   cut_book_every: 10   # every Nth book lies half out of the photo
   second_signal_every: 7   # at every Nth book the sensor signals twice
+  touching_every: 33   # every Nth book touches the next one: no gap for the sensor
 
 sensor:
   second_signal: 0.6
 
 matching:
   book_area: true
+  partial_alert_after: 1
 
 alarm:
   buzzer_pin: 27       # mock: the log shows ON / BEEPING / OFF
+  alert_seconds: 3
+
+divert:
+  pin: 22              # mock: the log shows ON / OFF
